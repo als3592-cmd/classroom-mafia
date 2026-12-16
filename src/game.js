@@ -108,6 +108,123 @@ export function startGame(s, rng = Math.random) {
   return { ok: true };
 }
 
+// ───────── 밤 ─────────
+
+export function killerOf(s) {
+  for (const r of KILLER_ORDER) {
+    const p = s.players.find(x => x.alive && x.role === r);
+    if (p) return p;
+  }
+  return null;
+}
+
+const ids = list => list.map(p => p.id);
+
+export function nightTasks(s, p) {
+  if (s.phase !== 'night' || !p.alive) return [];
+  const others = ids(alive(s).filter(x => x.id !== p.id));
+  const dead = ids(s.players.filter(x => !x.alive && !x.left));
+  const t = [];
+  const add = (key, label, targets, optional = false) =>
+    t.push({ key, label, targets, optional: optional || targets.length === 0 });
+  if (killerOf(s)?.id === p.id) add('kill', '오늘 밤 습격할 사람', ids(alive(s).filter(x => teamOf(x) !== 'mafia')));
+  switch (p.role) {
+    case 'spy': add('check', '역할을 알아낼 사람', others); break;
+    case 'blackmailer': add('blackmail', '내일 투표를 못 하게 할 사람', others); break;
+    case 'lawyer': if (!p.used.defend) add('defend', '오늘의 의뢰인 (마피아)', ids(alive(s).filter(x => teamOf(x) === 'mafia'))); break;
+    case 'cop': add('investigate', '조사할 사람', others); break;
+    case 'doctor': add('heal', '치료할 사람', ids(alive(s).filter(x => x.id !== p.lastHeal))); break;
+    case 'nurse':
+      if (!s.players.some(x => x.alive && x.role === 'doctor'))
+        add('heal', '치료할 사람 (의사 능력 계승)', ids(alive(s).filter(x => x.id !== p.lastHeal)));
+      break;
+    case 'medium': if (dead.length) add('reveal', '역할을 알아낼 탈락자', dead); break;
+    case 'reporter': if (!p.used.scoop) add('scoop', '역할을 공개할 사람 (1회, 안 써도 됨)', others, true); break;
+    case 'vigilante': if (!p.used.shoot) add('shoot', '처치할 사람 (1회, 안 써도 됨)', others, true); break;
+    case 'bodyguard': add('guard', '지켜 줄 사람', others); break;
+    case 'priest': if (!p.used.revive && dead.length) add('revive', '부활시킬 사람 (1회, 안 써도 됨)', dead, true); break;
+  }
+  if (!t.length) add('decoy', '가장 의심 가는 사람 (기록되지 않아요)', others);
+  return t;
+}
+
+export function beginNight(s) {
+  Object.assign(s, { phase: 'night', day: s.day + 1, nightSubs: {}, votes: {}, news: [], tally: null, timerEnd: null });
+}
+
+export function submitNight(s, id, picks) {
+  const p = find(s, id);
+  if (!p || s.phase !== 'night' || !p.alive || s.nightSubs[id]) return false;
+  const clean = {};
+  for (const t of nightTasks(s, p)) {
+    const v = picks?.[t.key] ?? null;
+    if (v === null) { if (!t.optional) return false; }
+    else if (!t.targets.includes(v)) return false;
+    clean[t.key] = v;
+  }
+  s.nightSubs[id] = clean;
+  return true;
+}
+
+export function resolveNight(s) {
+  if (s.phase !== 'night') return;
+  const day = s.day;
+  const heals = new Set(), guards = [], attacks = [], scoops = [], revives = [];
+  for (const p of s.players) {
+    if (p.role === 'doctor' || p.role === 'nurse') p.lastHeal = null;
+    const sub = s.nightSubs[p.id];
+    if (!sub || !p.alive) continue;
+    for (const [key, tid] of Object.entries(sub)) {
+      if (tid === null) continue;
+      const t = find(s, tid);
+      switch (key) {
+        case 'investigate':
+          msg(p, day, `조사 결과: ${t.name}님은 ${teamOf(t) === 'mafia' && t.role !== 'boss' ? '마피아팀입니다!' : '마피아가 아님으로 나옵니다.'}`);
+          break;
+        case 'check': msg(p, day, `염탐 결과: ${t.name}님의 역할은 ${ROLES[t.role].name}입니다.`); break;
+        case 'reveal': msg(p, day, `영매 결과: ${t.name}님의 역할은 ${ROLES[t.role].name}였습니다.`); break;
+        case 'blackmail': t.silencedDay = day; msg(p, day, `${t.name}님은 오늘 투표를 할 수 없습니다.`); break;
+        case 'defend': p.client = t.id; msg(p, day, `오늘의 의뢰인: ${t.name}님`); break;
+        case 'heal': heals.add(t.id); p.lastHeal = t.id; break;
+        case 'guard': guards.push({ by: p, target: t.id }); break;
+        case 'kill': attacks.push({ target: t.id, mafia: true }); break;
+        case 'shoot': attacks.push({ target: t.id, mafia: false }); p.used.shoot = true; break;
+        case 'scoop': scoops.push(t); p.used.scoop = true; break;
+        case 'revive': revives.push(t); p.used.revive = true; break;
+      }
+    }
+  }
+  const deaths = [];
+  const die = (p, mafia) => {
+    p.alive = false;
+    deaths.push(p);
+    if (mafia && !s.firstVictim) s.firstVictim = { id: p.id, role: p.role };
+  };
+  for (const a of attacks) {
+    const t = find(s, a.target);
+    if (!t.alive || heals.has(t.id)) continue;
+    const g = guards.find(g => g.target === t.id && g.by.alive && g.by.id !== t.id);
+    if (g) { die(g.by, a.mafia); msg(t, day, '누군가 당신을 대신해 쓰러졌습니다.'); continue; }
+    if (t.role === 'soldier' && !t.used.armor) { t.used.armor = true; msg(t, day, '습격을 받았지만 버텨냈습니다! (이제 방어 없음)'); continue; }
+    die(t, a.mafia);
+  }
+  const news = deaths.map(p => `${p.name}님이 밤사이 탈락했습니다.`);
+  if (!deaths.length) news.push('조용한 밤이었습니다. 아무도 탈락하지 않았습니다.');
+  for (const t of scoops) news.push(`📰 기자 특종: ${t.name}님의 역할은 「${ROLES[t.role].name}」입니다!`);
+  for (const t of revives) if (!t.alive && !t.left) { t.alive = true; news.push(`✨ ${t.name}님이 부활했습니다!`); }
+  const fv = s.firstVictim;
+  if (fv && deaths.some(d => d.id === fv.id) && ROLES[fv.role].team === 'citizen') {
+    for (const g of s.players.filter(x => x.alive && x.role === 'graverobber')) {
+      g.role = fv.role; g.used = {}; g.lastHeal = null;
+      msg(g, day, `도굴꾼: ${find(s, fv.id).name}님의 역할 「${ROLES[fv.role].name}」을 물려받았습니다.`);
+    }
+  }
+  s.news = news;
+  s.log.push(...news.map(n => `${day}일째 밤 · ${n}`));
+  s.phase = 'day';
+  checkWin(s);
+}
+
 export function checkWin(s) {
   // Task 3에서 구현
 }
