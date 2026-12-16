@@ -325,3 +325,61 @@ export function skipGuess(s) {
   s.news = ['탐정이 추리하지 않았습니다.'];
   end(s, 'mafia');
 }
+
+// ───────── 유령 쪽지 ─────────
+
+const canNote = (s, p) => !p.alive && !p.left && s.settings.ghostNotes && s.day >= 1
+  && !['lobby', 'ended'].includes(s.phase) && p.noteDay !== s.day;
+
+export function sendNote(s, fromId, toId, text) {
+  const p = find(s, fromId), t = find(s, toId);
+  text = String(text ?? '').trim();
+  if (!p || !t || !canNote(s, p) || !t.alive || !text || text.length > 30) return false;
+  p.noteDay = s.day;
+  msg(t, s.day, `💌 익명의 쪽지: ${text}`);
+  return true;
+}
+
+// ───────── 화면 데이터 ─────────
+
+const pub = p => ({ id: p.id, name: p.name });
+
+export function viewFor(s, id, connected, now = Date.now()) {
+  const ended = s.phase === 'ended';
+  const done = p => s.phase === 'night' ? !!s.nightSubs[p.id] : s.phase === 'vote' ? p.id in s.votes : false;
+  const need = s.phase === 'night' ? alive(s) : s.phase === 'vote' ? alive(s).filter(p => p.silencedDay !== s.day) : [];
+  const v = {
+    code: s.code, phase: s.phase, day: s.day, winner: s.winner, guess: s.guess,
+    news: s.news, log: s.log, settings: s.settings,
+    timerLeft: s.timerEnd ? Math.max(0, s.timerEnd - now) : null,
+    players: s.players.map(p => ({
+      ...pub(p), alive: p.alive, left: !!p.left, done: done(p), on: connected.has(p.id),
+      ...(ended ? { roleName: ROLES[p.role].name, team: teamOf(p) } : {}),
+    })),
+    doneCount: need.filter(done).length, needCount: need.length,
+    tally: s.tally && s.tally.map(x => ({ ...x, name: find(s, x.id).name })),
+    lineup: s.phase === 'lobby' && s.players.length >= MIN_PLAYERS ? compose(s.players.length).map(r => ROLES[r].name) : null,
+  };
+  const p = id == null ? null : find(s, id);
+  if (!p) return v;
+  const names = list => list.map(i => pub(find(s, i)));
+  v.me = p.role ? {
+    id: p.id, name: p.name, role: p.role, roleName: ROLES[p.role].name, desc: ROLES[p.role].desc,
+    team: teamOf(p), teamName: TEAM_NAME[teamOf(p)], alive: p.alive,
+  } : { id: p.id, name: p.name };
+  v.mates = p.role && teamOf(p) === 'mafia'
+    ? s.players.filter(x => x.id !== p.id && teamOf(x) === 'mafia').map(x => ({ ...pub(x), roleName: ROLES[x.role].name, alive: x.alive }))
+    : [];
+  v.submitted = !!s.nightSubs[p.id];
+  v.tasks = v.submitted ? [] : nightTasks(s, p).map(t => ({ ...t, targets: names(t.targets) }));
+  v.msgs = p.msgs;
+  v.canVote = canVote(s, p);
+  v.silenced = s.phase === 'vote' && p.alive && p.silencedDay === s.day;
+  v.voted = p.id in s.votes ? s.votes[p.id] : undefined;
+  v.voteTargets = v.canVote ? names(ids(alive(s).filter(x => x.id !== p.id))) : [];
+  v.canNote = canNote(s, p);
+  v.noteTargets = v.canNote ? names(ids(alive(s))) : [];
+  v.guessing = s.phase === 'detective' && p.role === 'detective';
+  v.guessTargets = v.guessing ? names(ids(s.players.filter(x => x.id !== p.id))) : [];
+  return v;
+}
