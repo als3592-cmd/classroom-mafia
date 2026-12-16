@@ -225,6 +225,103 @@ export function resolveNight(s) {
   checkWin(s);
 }
 
+// ───────── 투표 ─────────
+
+export const canVote = (s, p) => s.phase === 'vote' && p.alive && p.silencedDay !== s.day && !(p.id in s.votes);
+
+export function beginVote(s) {
+  if (s.phase !== 'day') return;
+  Object.assign(s, { phase: 'vote', votes: {}, tally: null, timerEnd: null });
+}
+
+export function submitVote(s, id, target) {
+  const p = find(s, id);
+  if (!p || !canVote(s, p)) return false;
+  if (target !== null) {
+    const t = find(s, target);
+    if (!t || !t.alive || t.id === p.id) return false;
+  }
+  s.votes[id] = target;
+  return true;
+}
+
+export function resolveVote(s) {
+  if (s.phase !== 'vote') return;
+  const count = {};
+  for (const [vid, tid] of Object.entries(s.votes)) {
+    if (tid === null) continue;
+    const v = find(s, Number(vid));
+    count[tid] = (count[tid] || 0) + (v.role === 'politician' ? 2 : 1);
+  }
+  s.tally = Object.entries(count).map(([id, votes]) => ({ id: Number(id), votes })).sort((a, b) => b.votes - a.votes);
+  const top = s.tally[0]?.votes || 0;
+  const tied = s.tally.filter(x => x.votes === top).map(x => x.id);
+  let target = null;
+  const news = [];
+  if (!top) news.push('아무도 표를 받지 않아 처형이 없습니다.');
+  else if (tied.length === 1) target = tied[0];
+  else {
+    const mayor = s.players.find(p => p.alive && p.role === 'mayor');
+    const pick = mayor && s.votes[mayor.id];
+    if (pick != null && tied.includes(pick)) { target = pick; news.push('동점! 이장의 결정으로 처형 대상이 정해졌습니다.'); }
+    else news.push('동점이라 아무도 처형되지 않았습니다.');
+  }
+  s.phase = 'result';
+  if (target !== null) {
+    const t = find(s, target);
+    const lawyer = s.players.find(p => p.alive && p.role === 'lawyer' && p.client === t.id && !p.used.defend);
+    if (lawyer) {
+      lawyer.used.defend = true;
+      news.push(`⚖️ 변호사의 변론으로 ${t.name}님의 처형이 무효가 되었습니다!`);
+    } else if (t.role === 'clown') {
+      t.alive = false;
+      news.push(`${t.name}님이 처형되었습니다… 그런데 광대였습니다! 🤡`);
+      s.news = news;
+      s.log.push(...news.map(n => `${s.day}일째 낮 · ${n}`));
+      return end(s, 'clown');
+    } else {
+      t.alive = false;
+      news.push(`${t.name}님이 처형되었습니다. 소속: ${TEAM_NAME[teamOf(t)]}`);
+    }
+  }
+  s.news = news;
+  s.log.push(...news.map(n => `${s.day}일째 낮 · ${n}`));
+  checkWin(s);
+}
+
+// ───────── 승패와 탐정 ─────────
+
+export function end(s, winner) {
+  Object.assign(s, { phase: 'ended', winner, timerEnd: null });
+}
+
 export function checkWin(s) {
-  // Task 3에서 구현
+  if (s.phase === 'ended' || s.phase === 'detective' || s.phase === 'lobby') return;
+  const living = alive(s);
+  const m = living.filter(p => teamOf(p) === 'mafia').length;
+  if (m === 0) return end(s, 'citizen');
+  if (m >= living.length - m) {
+    if (s.players.some(p => p.role === 'detective' && !p.left)) {
+      s.phase = 'detective';
+      s.timerEnd = null;
+      s.news = [...s.news, '마피아가 승리 조건을 채웠습니다… 하지만 탐정의 마지막 추리가 남았습니다! 🔍'];
+    } else end(s, 'mafia');
+  }
+}
+
+export function submitGuess(s, id, target) {
+  const p = find(s, id);
+  const t = find(s, target);
+  if (s.phase !== 'detective' || !p || p.role !== 'detective' || !t || t.id === p.id) return false;
+  s.guess = { by: p.id, target: t.id, right: t.role === 'boss' };
+  s.news = [`탐정 ${p.name}님의 지목: ${t.name}님… ${s.guess.right ? '정답! 보스를 찾아냈습니다!' : '틀렸습니다.'}`];
+  s.log.push(`최종 추리 · ${s.news[0]}`);
+  end(s, s.guess.right ? 'citizen' : 'mafia');
+  return true;
+}
+
+export function skipGuess(s) {
+  if (s.phase !== 'detective') return;
+  s.news = ['탐정이 추리하지 않았습니다.'];
+  end(s, 'mafia');
 }
