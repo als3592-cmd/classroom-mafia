@@ -73,6 +73,10 @@
   select { font: inherit; font-size: 14px; padding: 6px; border-radius: 8px; }
   .t-mafia { color: #ff7d97; } .t-citizen { color: #6fd3c4; } .t-neutral { color: #f2c14e; }
   body.day .t-mafia { color: var(--mafia); } body.day .t-citizen { color: var(--citizen); } body.day .t-neutral { color: #9c6a00; }
+  .qrbox { position: fixed; inset: 0; z-index: 8; background: var(--night); color: var(--moon); display: none; align-items: center; justify-content: center; gap: 5vw; padding: 4vh 4vw; flex-wrap: wrap; }
+  .qrbox.on { display: flex; }
+  .qrbox .qr canvas { width: min(62vh, 560px); }
+  .qrbox p { font-size: clamp(18px, 2.6vh, 28px); line-height: 1.5; max-width: 22em; margin: 2vh 0; opacity: .85; }
   .err { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: var(--mafia); color: #fff; padding: 12px 18px; border-radius: 12px; font-weight: 700; display: none; z-index: 9; }
   .err.on { display: block; }
   @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; height: auto; } .side { grid-row: auto; grid-column: 1; } .orb { display: none; } }
@@ -84,6 +88,15 @@
   <section class="stage" id="stage"></section>
   <aside class="side" id="side"></aside>
   <div class="bar" id="bar"></div>
+</div>
+<div class="qrbox" id="qrbox" role="dialog" aria-label="입장 QR 코드">
+  <div class="qr"><canvas id="qrBig"></canvas></div>
+  <div>
+    <div class="code" id="qrCode"></div>
+    <p class="url" id="qrUrl"></p>
+    <p>연결이 끊긴 학생은 처음 쓰던 폰으로 다시 찍으면 같은 역할로 돌아옵니다.</p>
+    <button class="ctl main" id="qrClose" type="button">닫기</button>
+  </div>
 </div>
 <div class="err" id="err" role="alert"></div>
 <script src="qrcode.js"></script>
@@ -192,6 +205,7 @@ function bar() {
     case 'detective': sub('skip', '추리 건너뛰기 (마피아 승리)'); break;
     case 'ended': main('reset', '같은 사람들로 다시 하기'); break;
   }
+  if (v.phase !== 'lobby') b.push(`<button class="ctl" id="showQR" type="button">QR 보기</button>`);
   if (v.phase !== 'lobby' && v.phase !== 'ended') b.push(`<button class="ctl" data-cmd="reset" data-confirm="게임을 중단하고 대기실로 돌아갈까요?">중단</button>`);
   b.push('<span class="spacer"></span>');
   b.push(`<label class="set">토론 <select id="sec">${[60, 120, 180, 240, 300, 420, 600].map(s => `<option value="${s}" ${s === v.settings.discussSec ? 'selected' : ''}>${s / 60}분</option>`).join('')}</select></label>`);
@@ -205,6 +219,7 @@ function render() {
   $('#side').innerHTML = side();
   $('#bar').innerHTML = bar();
   const qr = $('#qr'); if (qr) drawQR(qr);
+  const sq = $('#showQR'); if (sq) sq.onclick = openQR;
   document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => {
     if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
     cmd(b.dataset.cmd);
@@ -219,6 +234,17 @@ function render() {
   const nr = $('#newRoom'); if (nr) nr.onclick = () => { if (v.players.length && !confirm('새 방 코드를 만들면 지금 들어온 학생들은 다시 입장해야 합니다.')) return; host = newRoom(); ws.onclose = null; ws.close(); connect(); };
   tick();
 }
+
+function openQR() {
+  drawQR($('#qrBig'));
+  $('#qrCode').textContent = host.code;
+  $('#qrUrl').textContent = joinURL();
+  $('#qrbox').classList.add('on');
+  $('#qrClose').focus();
+}
+const closeQR = () => $('#qrbox').classList.remove('on');
+$('#qrClose').onclick = closeQR;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQR(); });
 
 function tick() {
   const el = $('#timer'); if (!el || !timerBase) return;
