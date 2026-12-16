@@ -383,3 +383,11 @@ export function viewFor(s, id, connected, now = Date.now()) {
   v.guessTargets = v.guessing ? names(ids(s.players.filter(x => x.id !== p.id))) : [];
   return v;
 }
+
+// 같은 사람들로 대기실로 돌아간다
+export function resetGame(s) {
+  for (const p of s.players) Object.assign(p, { role: null, alive: false, used: {}, msgs: [], left: false });
+  s.players = s.players.filter(p => !p.kicked);
+  Object.assign(s, { phase: 'lobby', day: 0, news: [], log: [], tally: null, winner: null, guess: null,
+    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null });
+}
