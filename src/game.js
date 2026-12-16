@@ -249,8 +249,8 @@ export function resolveVote(s) {
   if (s.phase !== 'vote') return;
   const count = {};
   for (const [vid, tid] of Object.entries(s.votes)) {
-    if (tid === null) continue;
     const v = find(s, Number(vid));
+    if (tid === null || !v?.alive || !find(s, tid)?.alive) continue;
     count[tid] = (count[tid] || 0) + (v.role === 'politician' ? 2 : 1);
   }
   s.tally = Object.entries(count).map(([id, votes]) => ({ id: Number(id), votes })).sort((a, b) => b.votes - a.votes);
@@ -346,7 +346,8 @@ const pub = p => ({ id: p.id, name: p.name });
 
 export function viewFor(s, id, connected, now = Date.now()) {
   const ended = s.phase === 'ended';
-  const done = p => s.phase === 'night' ? !!s.nightSubs[p.id] : s.phase === 'vote' ? p.id in s.votes : false;
+  const done = p => s.phase === 'night' ? !!s.nightSubs[p.id]
+    : s.phase === 'vote' ? p.id in s.votes || (p.alive && p.silencedDay === s.day) : false; // 협박 대상이 드러나지 않게
   const need = s.phase === 'night' ? alive(s) : s.phase === 'vote' ? alive(s).filter(p => p.silencedDay !== s.day) : [];
   const v = {
     code: s.code, phase: s.phase, day: s.day, winner: s.winner, guess: s.guess,

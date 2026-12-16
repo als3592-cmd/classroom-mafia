@@ -146,11 +146,13 @@ export class Room {
   }
 
   async webSocketClose(ws) {
+    try { ws.close(1000, 'bye'); } catch {}
     await this.load();
     this.broadcast(ws);
   }
 
   async webSocketError(ws) {
+    try { ws.close(1011, 'error'); } catch {}
     await this.load();
     this.broadcast(ws);
   }

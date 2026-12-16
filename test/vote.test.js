@@ -150,3 +150,20 @@ test('탐정이 없으면 바로 마피아 승리, 사회자는 추리를 건너
   skipGuess(s2);
   assert.equal(s2.winner, 'mafia');
 });
+
+test('퇴장한 사람에게 간 표와 퇴장한 사람의 표는 세지 않는다', async () => {
+  const { removePlayer } = await import('../src/game.js');
+  const s = setup(BASE);
+  toDay(s);
+  const clown = pid(s, 'clown');
+  beginVote(s);
+  submitVote(s, pid(s, 'cop'), clown);
+  submitVote(s, pid(s, 'doctor'), clown);
+  submitVote(s, pid(s, 'mayor'), pid(s, 'medium'));
+  removePlayer(s, clown);
+  removePlayer(s, pid(s, 'mayor'));
+  resolveVote(s);
+  assert.notEqual(s.winner, 'clown');
+  assert.equal(byRole(s, 'medium').alive, true);
+  assert.ok(!s.tally.some(t => t.id === clown));
+});

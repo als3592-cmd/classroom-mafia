@@ -104,14 +104,31 @@ let token = store.get('mafia.token');
 if (!token) { token = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); store.set('mafia.token', token); }
 
 let session = store.get('mafia.session', null); // { room, name }
+const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+if (session && urlRoom && urlRoom !== session.room) { session = null; store.set('mafia.session', null); } // 새 QR이 지난 방보다 우선
 let ws = null, v = null, fatal = false, retry = 0, timerBase = null;
-let picks = {}, votePick, notePick = null, seenMsgs = store.get('mafia.seen', 0), revealOpen = false;
+let picks = {}, votePick, notePick = null, seenMsgs = 0, revealOpen = false;
 const PHASE = { lobby: '대기실', roles: '역할 확인', night: '밤', day: '낮', vote: '투표', result: '투표 결과', detective: '최종 추리', ended: '게임 끝' };
 const WIN = { citizen: '시민팀 승리', mafia: '마피아팀 승리', clown: '광대 승리' };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3500);
+}
+
+// 읽은 기록 수: 방마다 따로, 새 게임이면 0부터
+function syncSeen() {
+  const saved = store.get('mafia.seen', null);
+  seenMsgs = saved && saved.room === v.code ? saved.n : 0;
+  if ((v.msgs?.length ?? 0) < seenMsgs) seenMsgs = 0;
+  store.set('mafia.seen', { room: v.code, n: seenMsgs });
+}
+
+function leaveRoom() {
+  fatal = true; session = null; store.set('mafia.session', null);
+  try { ws?.close(); } catch {}
+  history.replaceState(null, '', location.pathname);
+  v = null; renderJoin();
 }
 
 function connect() {
@@ -122,7 +139,7 @@ function connect() {
   ws.onopen = () => { retry = 0; $('#off').classList.remove('on'); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'view') { const was = v?.phase; v = m.v; if (was !== v.phase) { picks = {}; votePick = undefined; } timerBase = v.timerLeft != null ? { left: v.timerLeft, at: Date.now() } : null; render(); }
+    if (m.t === 'view') { const was = v?.phase; v = m.v; syncSeen(); if (was !== v.phase) { picks = {}; votePick = undefined; } timerBase = v.timerLeft != null ? { left: v.timerLeft, at: Date.now() } : null; render(); }
     else if (m.t === 'error') {
       if (m.fatal) { fatal = true; session = null; store.set('mafia.session', null); renderJoin(m.msg); }
       else toast(m.msg);
@@ -190,7 +207,7 @@ function revealHTML() {
 
 function bindCard() {
   const c = $('#card'); if (!c) return;
-  const open = e => { e.preventDefault(); revealOpen = true; const r = $('#reveal'); r.innerHTML = revealHTML(); r.classList.add('on'); seenMsgs = v.msgs.length; store.set('mafia.seen', seenMsgs); };
+  const open = e => { e.preventDefault(); revealOpen = true; const r = $('#reveal'); r.innerHTML = revealHTML(); r.classList.add('on'); seenMsgs = v.msgs.length; store.set('mafia.seen', { room: v.code, n: seenMsgs }); };
   c.addEventListener('pointerdown', open);
   c.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') open(e); });
   c.addEventListener('contextmenu', e => e.preventDefault());
@@ -239,9 +256,11 @@ function ghostBody() {
 
 function newsHTML() { return v.news.length ? `<div class="news">${v.news.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : ''; }
 
+const leaveBtn = `<button class="ghost-btn" id="leave" type="button">다른 방에 들어가기</button>`;
+
 function body() {
   switch (v.phase) {
-    case 'lobby': return `<h1>입장했습니다</h1><p class="hint">지금 ${v.players.length}명. 선생님이 시작하면 역할이 나옵니다.</p>`;
+    case 'lobby': return `<h1>입장했습니다</h1><p class="hint">지금 ${v.players.length}명. 선생님이 시작하면 역할이 나옵니다.</p>${leaveBtn}`;
     case 'roles': return `<h1>역할이 정해졌습니다</h1><p class="hint">위의 카드를 꾹 눌러 내 역할을 확인하세요. 절대 말하지 마세요!</p>`;
     case 'night': return nightBody();
     case 'day': return `<h1>${v.day}일째 낮</h1>${newsHTML()}${timerBase ? `<div class="timer" id="timer"></div>` : ''}<p class="hint">${v.me.alive ? '토론하세요. 투표는 폰으로 합니다.' : '탈락자는 말하지 않아요.'}</p>${!v.me.alive ? ghostBody() : ''}`;
@@ -251,7 +270,7 @@ function body() {
       if (v.guessing) return `<h1>보스는 누구일까요?</h1><p class="hint">딱 한 번. 맞히면 시민팀이 이깁니다.</p>${nameGrid(v.guessTargets, picks.guess, 'guess')}<button class="primary" id="guessGo" ${picks.guess == null ? 'disabled' : ''}>지목하기</button>`;
       return `<h1>마지막 추리</h1>${newsHTML()}<p class="hint">탐정이 보스를 찾고 있습니다…</p>`;
     case 'ended': return `<p class="win">${WIN[v.winner] || '게임 끝'}</p>${newsHTML()}
-      <div class="roster">${v.players.map(p => `<div class="${p.alive ? '' : 'dead'}"><span>${esc(p.name)}</span><span class="team t-${p.team}" style="color:#fff;padding:2px 8px;border-radius:99px;font-size:13px">${esc(p.roleName)}</span></div>`).join('')}</div>`;
+      <div class="roster">${v.players.map(p => `<div class="${p.alive ? '' : 'dead'}"><span>${esc(p.name)}</span><span class="team t-${p.team}" style="color:#fff;padding:2px 8px;border-radius:99px;font-size:13px">${esc(p.roleName)}</span></div>`).join('')}</div>${leaveBtn}`;
   }
   return '';
 }
@@ -270,6 +289,7 @@ function render() {
   for (const t of v.tasks || []) document.querySelectorAll(`[data-pick-${t.key}]`).forEach(b => b.onclick = () => {
     const raw = b.getAttribute('data-pick-' + t.key); picks[t.key] = raw === '' ? null : +raw; render();
   });
+  const lv = $('#leave'); if (lv) lv.onclick = leaveRoom;
   const go = $('#go'); if (go) go.onclick = () => { const out = {}; for (const t of v.tasks) out[t.key] = picks[t.key] ?? null; send({ t: 'night', picks: out }); };
   const vb = $('#vote'); if (vb) vb.onclick = () => send({ t: 'vote', target: votePick });
   const gb = $('#guessGo'); if (gb) gb.onclick = () => send({ t: 'guess', target: picks.guess });

@@ -89,3 +89,13 @@ test('밤 결과 메시지는 본인에게만 간다', () => {
   assert.ok(!JSON.stringify(viewFor(s, pid(s, 'doctor'), new Set())).includes('조사 결과'));
   assert.ok(!JSON.stringify(viewFor(s, null, new Set())).includes('조사 결과'));
 });
+
+test('투표 중 협박당한 사람은 사회자 화면에서 제출한 것처럼 보인다', async () => {
+  const { beginVote } = await import('../src/game.js');
+  const s = setup(BASE);
+  beginNight(s); resolveNight(s);
+  byRole(s, 'cop').silencedDay = s.day;
+  beginVote(s);
+  const v = viewFor(s, null, new Set());
+  assert.equal(v.players.find(p => p.id === pid(s, 'cop')).done, true);
+});

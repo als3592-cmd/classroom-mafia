@@ -153,3 +153,12 @@ test('게임 중 퇴장당한 학생은 다시 하기 후에도 빠져 있다', 
   await send(r, host, { t: 'host', cmd: 'reset' });
   assert.equal(host.view().players.length, 7);
 });
+
+test('학생 연결이 닫히면 서버도 소켓을 닫고 접속 끊김으로 표시한다', async () => {
+  const { r, host, kids } = await lobby(2);
+  const ws = kids[0];
+  // 브라우저가 닫기를 보냈지만 서버 쪽 소켓은 아직 열려 있는 상태
+  await r.room.webSocketClose(ws, 1001, 'bye', true);
+  assert.equal(ws.closed, true);
+  assert.equal(host.view().players.find(p => p.name === '학생0').on, false);
+});
