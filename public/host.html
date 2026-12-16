@@ -36,6 +36,8 @@
   .count { font-size: clamp(28px, 6vh, 64px); font-weight: 900; font-variant-numeric: tabular-nums; }
   .count small { font-size: .45em; font-weight: 600; opacity: .7; margin-left: .4em; }
 
+  .mchat { columns: 2 320px; column-gap: 3vw; font-size: clamp(16px, 2.2vh, 22px); line-height: 1.5; }
+  .mchat p { margin: 0 0 6px; break-inside: avoid; }
   .join { display: flex; gap: 4vw; align-items: center; flex-wrap: wrap; }
   .qr { background: #fff; padding: 14px; border-radius: 16px; line-height: 0; }
   .qr canvas { width: min(36vh, 360px); height: auto; image-rendering: pixelated; }
@@ -148,7 +150,8 @@ function stage() {
     case 'result': return `<h1 class="phase">투표 결과</h1>${news}
       ${v.tally?.length ? `<div class="news">${v.tally.map(t => `<p style="font-weight:600">${esc(t.name)} · ${t.votes}표</p>`).join('')}</div>` : ''}`;
     case 'detective': return `<h1 class="phase">마지막 추리</h1>${news}<p class="say">탐정은 폰으로 보스라고 생각하는 사람을 지목하세요. 맞히면 시민팀이 이깁니다.</p>`;
-    case 'ended': return `<h1 class="phase">${WIN[v.winner] || '게임 끝'}</h1>${news}`;
+    case 'ended': return `<h1 class="phase">${WIN[v.winner] || '게임 끝'}</h1>${news}
+      ${v.mafiaChat?.length ? `<p class="say" style="font-weight:800">마피아의 밤 대화</p><div class="mchat">${v.mafiaChat.map(m => `<p><b>${m.day}일째 ${esc(m.name)}</b> ${esc(m.text)}</p>`).join('')}</div>` : ''}`;
   }
   return '';
 }

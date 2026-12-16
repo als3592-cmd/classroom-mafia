@@ -49,6 +49,21 @@ async def main():
             if phase in ('roles', 'result'):
                 await host.click('[data-cmd=night]'); await asyncio.sleep(0.4)
                 if rnd == 1: await host.screenshot(path=f'{OUT}/host-night.png')
+                if rnd == 1:
+                    teams = [await pg.evaluate("v.me.team") for pg in kids]
+                    mafia = [pg for pg, t in zip(kids, teams) if t == 'mafia']
+                    cit = next(pg for pg, t in zip(kids, teams) if t != 'mafia')
+                    for i, pg in enumerate(mafia[:2]):
+                        await pg.click('#openChat'); await pg.fill('#chatText', f'마피아{i} 작전 메시지'); await pg.click('#chatForm button')
+                        await asyncio.sleep(0.2)
+                    await asyncio.sleep(0.3)
+                    await mafia[0].screenshot(path=f'{OUT}/kid-mafia-chat.png')
+                    got = await mafia[0].evaluate("v.chat.map(m=>m.text)")
+                    assert any('마피아1' in t for t in got), got
+                    await cit.click('#openChat'); await cit.fill('#chatText', '3번 수상함'); await cit.click('#chatForm button'); await asyncio.sleep(0.3)
+                    await cit.screenshot(path=f'{OUT}/kid-memo.png')
+                    assert '마피아' not in str(await cit.evaluate("JSON.stringify(v.chat)")), 'leak'
+                    for pg in mafia[:2] + [cit]: await pg.click('#chatClose')
                 for k, pg in enumerate(kids):
                     if await pg.locator('#go').count() == 0: continue
                     groups = pg.locator('.task')

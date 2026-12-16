@@ -95,10 +95,10 @@ export function startGame(s, rng = Math.random) {
   }
   s.players.forEach((p, i) => Object.assign(p, {
     role: roles[i], alive: true, used: {}, msgs: [], lastHeal: null,
-    silencedDay: 0, client: null, noteDay: 0, left: false,
+    silencedDay: 0, client: null, noteDay: 0, left: false, memo: [],
   }));
   Object.assign(s, { phase: 'roles', day: 0, news: [], log: [], tally: null, winner: null, guess: null,
-    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null });
+    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null, mafiaChat: [], aim: null });
   const w = s.players.find(p => p.role === 'witness');
   if (w) {
     const pool = s.players.filter(p => p.id !== w.id && teamOf(p) === 'citizen');
@@ -149,7 +149,7 @@ export function nightTasks(s, p) {
 }
 
 export function beginNight(s) {
-  Object.assign(s, { phase: 'night', day: s.day + 1, nightSubs: {}, votes: {}, news: [], tally: null, timerEnd: null });
+  Object.assign(s, { phase: 'night', day: s.day + 1, nightSubs: {}, votes: {}, news: [], tally: null, timerEnd: null, aim: null });
 }
 
 export function submitNight(s, id, picks) {
@@ -163,6 +163,7 @@ export function submitNight(s, id, picks) {
     clean[t.key] = v;
   }
   s.nightSubs[id] = clean;
+  if (clean.kill != null) s.aim = clean.kill;
   return true;
 }
 
@@ -340,6 +341,31 @@ export function sendNote(s, fromId, toId, text) {
   return true;
 }
 
+// ───────── 밤 쪽지: 마피아는 팀 대화, 그 외는 개인 메모 ─────────
+
+export const CHAT_MAX = 50, CHAT_LIMIT = 300;
+
+export function sendChat(s, id, text) {
+  const p = find(s, id);
+  text = String(text ?? '').trim();
+  if (!p || s.phase !== 'night' || !p.alive || !text || text.length > CHAT_MAX) return false;
+  const list = teamOf(p) === 'mafia' ? (s.mafiaChat ??= []) : (p.memo ??= []);
+  if (list.length >= CHAT_LIMIT) return false;
+  list.push({ day: s.day, from: p.id, text });
+  return true;
+}
+
+// 습격 담당자가 지금 고르고 있는 사람 (마피아에게만 보임)
+export function setAim(s, id, target) {
+  if (s.phase !== 'night' || killerOf(s)?.id !== id || s.nightSubs[id]) return false;
+  const t = find(s, target);
+  if (!t || !t.alive || teamOf(t) === 'mafia') return false;
+  s.aim = t.id;
+  return true;
+}
+
+const chatView = (s, list, me) => (list || []).map(m => ({ day: m.day, name: find(s, m.from)?.name ?? '?', text: m.text, mine: m.from === me }));
+
 // ───────── 화면 데이터 ─────────
 
 const pub = p => ({ id: p.id, name: p.name });
@@ -359,6 +385,7 @@ export function viewFor(s, id, connected, now = Date.now()) {
     })),
     doneCount: need.filter(done).length, needCount: need.length,
     tally: s.tally && s.tally.map(x => ({ ...x, name: find(s, x.id).name })),
+    ...(ended ? { mafiaChat: chatView(s, s.mafiaChat, null) } : {}),
     lineup: s.phase === 'lobby' && s.players.length >= MIN_PLAYERS ? compose(s.players.length).map(r => ROLES[r].name) : null,
   };
   const p = id == null ? null : find(s, id);
@@ -374,6 +401,14 @@ export function viewFor(s, id, connected, now = Date.now()) {
   v.submitted = !!s.nightSubs[p.id];
   v.tasks = v.submitted ? [] : nightTasks(s, p).map(t => ({ ...t, targets: names(t.targets) }));
   v.msgs = p.msgs;
+  const mafia = p.role && teamOf(p) === 'mafia';
+  v.chat = p.role ? chatView(s, mafia ? s.mafiaChat : p.memo, p.id) : [];
+  v.canChat = s.phase === 'night' && p.alive && !!p.role;
+  if (mafia) {
+    const k = killerOf(s), t = s.aim != null ? find(s, s.aim) : null;
+    v.aim = t ? { by: k?.name ?? '', target: t.name } : null;
+    v.isKiller = k?.id === p.id;
+  }
   v.canVote = canVote(s, p);
   v.silenced = s.phase === 'vote' && p.alive && p.silencedDay === s.day;
   v.voted = p.id in s.votes ? s.votes[p.id] : undefined;
@@ -387,8 +422,8 @@ export function viewFor(s, id, connected, now = Date.now()) {
 
 // 같은 사람들로 대기실로 돌아간다
 export function resetGame(s) {
-  for (const p of s.players) Object.assign(p, { role: null, alive: false, used: {}, msgs: [], left: false });
+  for (const p of s.players) Object.assign(p, { role: null, alive: false, used: {}, msgs: [], memo: [], left: false });
   s.players = s.players.filter(p => !p.kicked);
   Object.assign(s, { phase: 'lobby', day: 0, news: [], log: [], tally: null, winner: null, guess: null,
-    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null });
+    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null, mafiaChat: [], aim: null });
 }

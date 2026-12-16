@@ -87,6 +87,8 @@ export class Room {
       else if (m.t === 'vote') ok = G.submitVote(s, id, m.target ?? null);
       else if (m.t === 'guess') ok = G.submitGuess(s, id, m.target);
       else if (m.t === 'note') ok = G.sendNote(s, id, m.to, m.text);
+      else if (m.t === 'chat') ok = G.sendChat(s, id, m.text);
+      else if (m.t === 'aim') { if (G.setAim(s, id, m.target)) { await this.save(); this.broadcast(); } return; }
       if (!ok) ws.send(JSON.stringify({ t: 'error', msg: '처리할 수 없는 선택입니다. 화면을 다시 확인해 주세요.' }));
     }
     if (ok) { await this.save(); this.broadcast(); }

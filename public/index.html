@@ -80,6 +80,22 @@
   .roster .dead { opacity: .5; text-decoration: line-through; }
   .win { font-size: 44px; font-weight: 900; letter-spacing: -0.04em; line-height: 1.1; }
   textarea { width: 100%; font: inherit; font-size: 17px; padding: 12px; border-radius: var(--r); border: 2px solid var(--night-2); background: #0e1126; color: var(--moon); resize: none; }
+  .chat { position: fixed; inset: 0; z-index: 8; background: var(--night); color: var(--moon); display: none; flex-direction: column; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .chat.on { display: flex; }
+  .chat-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .chat-head h2 { margin: 0; }
+  .chat-head button { background: transparent; color: var(--moon); border: 2px solid #343a6a; padding: 8px 14px; font-size: 15px; }
+  .chat-sub { font-size: 14px; color: var(--mute); margin: 6px 0 10px; min-height: 1.4em; }
+  .chat-sub b { color: var(--moon); }
+  .chat-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px; }
+  .bubble { max-width: 82%; background: var(--night-2); border-radius: 14px 14px 14px 4px; padding: 8px 12px; font-size: 16px; line-height: 1.45; word-break: break-word; }
+  .bubble small { display: block; font-size: 12px; color: var(--mute); margin-bottom: 2px; }
+  .bubble.mine { align-self: flex-end; background: #3a3f73; border-radius: 14px 14px 4px 14px; }
+  .chat-empty { margin: auto; color: var(--mute); font-size: 15px; text-align: center; }
+  .chat-form { display: flex; gap: 8px; }
+  .chat-form input { flex: 1; }
+  .chat-form button { background: var(--moon); color: var(--ink); padding: 0 18px; }
+  .note-btn { width: 100%; background: transparent; color: var(--moon); border: 2px solid #343a6a; }
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--mafia); color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 15px; max-width: 92vw; z-index: 20; display: none; }
   .toast.on { display: block; }
   .off { position: fixed; top: 0; left: 0; right: 0; background: var(--neutral); color: var(--ink); text-align: center; font-size: 14px; font-weight: 700; padding: 6px; z-index: 30; display: none; }
@@ -91,6 +107,12 @@
 <div class="off" id="off">연결이 끊겼습니다. 다시 연결하는 중…</div>
 <main id="app"></main>
 <div class="reveal" id="reveal" aria-live="polite"></div>
+<div class="chat" id="chat" role="dialog" aria-label="쪽지">
+  <div class="chat-head"><h2>쪽지</h2><button type="button" id="chatClose">닫기</button></div>
+  <p class="chat-sub" id="chatSub"></p>
+  <div class="chat-list" id="chatList"></div>
+  <form class="chat-form" id="chatForm"><input id="chatText" maxlength="50" autocomplete="off" placeholder="50자까지" aria-label="쪽지 내용"><button type="submit">보내기</button></form>
+</div>
 <div class="toast" id="toast" role="alert"></div>
 
 <script>
@@ -107,7 +129,7 @@ let session = store.get('mafia.session', null); // { room, name }
 const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 if (session && urlRoom && urlRoom !== session.room) { session = null; store.set('mafia.session', null); } // 새 QR이 지난 방보다 우선
 let ws = null, v = null, fatal = false, retry = 0, timerBase = null;
-let picks = {}, votePick, notePick = null, seenMsgs = 0, revealOpen = false;
+let picks = {}, votePick, notePick = null, seenMsgs = 0, revealOpen = false, chatOpen = false;
 const PHASE = { lobby: '대기실', roles: '역할 확인', night: '밤', day: '낮', vote: '투표', result: '투표 결과', detective: '최종 추리', ended: '게임 끝' };
 const WIN = { citizen: '시민팀 승리', mafia: '마피아팀 승리', clown: '광대 승리' };
 
@@ -198,10 +220,11 @@ function revealHTML() {
   const todo = v.phase === 'night' && v.tasks.length ? `<h3>오늘 밤 할 일</h3><ul>${v.tasks.map((t, i) => `<li><small>선택 ${i + 1}</small>${esc(t.label)}</li>`).join('')}</ul>` : '';
   const mates = v.mates.length ? `<h3>마피아 동료</h3><ul>${v.mates.map(m => `<li>${esc(m.name)} <small>${esc(m.roleName)}${m.alive ? '' : ' · 탈락'}</small></li>`).join('')}</ul>` : '';
   const msgs = v.msgs.length ? `<h3>내 수첩</h3><ul>${[...v.msgs].reverse().map(m => `<li><small>${m.day ? m.day + '일째' : '시작'}</small>${esc(m.text)}</li>`).join('')}</ul>` : '';
+  const talk = v.chat.length ? `<h3>${me.team === 'mafia' ? '마피아 대화' : '내 메모'}</h3><ul>${v.chat.slice(-30).reverse().map(m => `<li><small>${m.day}일째 ${esc(m.name)}</small>${esc(m.text)}</li>`).join('')}</ul>` : '';
   return `<span class="team t-${me.team}">${esc(me.teamName)}</span>
     <p class="role">${esc(me.roleName)}</p>
     <p class="desc">${esc(me.desc)}</p>
-    ${todo}${mates}${msgs}
+    ${todo}${mates}${msgs}${talk}
     <p class="let-go">손을 떼면 닫힙니다</p>`;
 }
 
@@ -224,12 +247,13 @@ const nameGrid = (list, picked, attr, skipLabel) => `<div class="names">${list.m
 
 function nightBody() {
   if (!v.me.alive) return ghostBody();
-  if (v.submitted || !v.tasks.length) return `<h1>제출 완료</h1><p class="hint">고개를 숙이고 아침을 기다리세요.</p>`;
+  const noteBtn = v.canChat ? `<button class="note-btn" id="openChat" type="button">쪽지</button>` : '';
+  if (v.submitted || !v.tasks.length) return `<h1>제출 완료</h1><p class="hint">고개를 숙이고 아침을 기다리세요.</p>${noteBtn}`;
   const ready = v.tasks.every(t => t.optional ? picks[t.key] !== undefined : picks[t.key] != null);
   return `<h1>밤이 되었습니다</h1>
     <p class="hint">할 일은 역할 카드를 꾹 눌러 확인하세요. 모두 같은 화면이라 옆에서 봐도 역할을 알 수 없어요.</p>
     ${v.tasks.map((t, i) => `<div class="task"><h3>선택 ${i + 1}</h3>${nameGrid(t.targets, picks[t.key], 'pick-' + t.key, t.optional ? '이번에는 쓰지 않기' : '')}</div>`).join('')}
-    <button class="primary" id="go" ${ready ? '' : 'disabled'}>제출하기</button>`;
+    <button class="primary" id="go" ${ready ? '' : 'disabled'}>제출하기</button>${noteBtn}`;
 }
 
 function voteBody() {
@@ -270,12 +294,38 @@ function body() {
       if (v.guessing) return `<h1>보스는 누구일까요?</h1><p class="hint">딱 한 번. 맞히면 시민팀이 이깁니다.</p>${nameGrid(v.guessTargets, picks.guess, 'guess')}<button class="primary" id="guessGo" ${picks.guess == null ? 'disabled' : ''}>지목하기</button>`;
       return `<h1>마지막 추리</h1>${newsHTML()}<p class="hint">탐정이 보스를 찾고 있습니다…</p>`;
     case 'ended': return `<p class="win">${WIN[v.winner] || '게임 끝'}</p>${newsHTML()}
+      ${v.mafiaChat?.length ? `<h2 style="margin-top:8px">마피아의 밤 대화</h2><div class="tally">${v.mafiaChat.map(m => `<div><span>${m.day}일째 ${esc(m.name)}: ${esc(m.text)}</span></div>`).join('')}</div>` : ''}
       <div class="roster">${v.players.map(p => `<div class="${p.alive ? '' : 'dead'}"><span>${esc(p.name)}</span><span class="team t-${p.team}" style="color:#fff;padding:2px 8px;border-radius:99px;font-size:13px">${esc(p.roleName)}</span></div>`).join('')}</div>${leaveBtn}`;
   }
   return '';
 }
 
+function renderChat() {
+  if (chatOpen && !v?.canChat) chatOpen = false;
+  $('#chat').classList.toggle('on', chatOpen);
+  if (!chatOpen) return;
+  const mafia = v.me.team === 'mafia';
+  $('#chatSub').innerHTML = mafia
+    ? (v.aim ? `습격 담당 ${esc(v.aim.by)} · 지금 고른 사람 <b>${esc(v.aim.target)}</b>` : '마피아끼리만 보입니다. 습격 담당이 아직 고르지 않았어요.')
+    : '나만 보는 메모입니다. 추리를 적어 두세요.';
+  const list = $('#chatList');
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.innerHTML = v.chat.length
+    ? v.chat.map(m => `<div class="bubble ${m.mine ? 'mine' : ''}"><small>${m.day}일째 · ${esc(m.name)}</small>${esc(m.text)}</div>`).join('')
+    : `<p class="chat-empty">아직 쪽지가 없어요.</p>`;
+  if (atBottom || list.dataset.n !== String(v.chat.length)) list.scrollTop = list.scrollHeight;
+  list.dataset.n = v.chat.length;
+}
+$('#chatClose').onclick = () => { chatOpen = false; renderChat(); };
+$('#chatForm').onsubmit = e => {
+  e.preventDefault();
+  const el = $('#chatText'), text = el.value.trim();
+  if (!text) return;
+  send({ t: 'chat', text }); el.value = ''; el.focus();
+};
+
 function render() {
+  renderChat();
   if (revealOpen) { $('#reveal').innerHTML = revealHTML(); return; }
   document.body.className = ['day', 'vote', 'result', 'ended'].includes(v.phase) ? 'day' : '';
   $('#app').innerHTML = `
@@ -287,8 +337,11 @@ function render() {
   document.querySelectorAll('[data-note]').forEach(b => b.onclick = () => { const txt = $('#noteText')?.value; notePick = +b.dataset.note; render(); if ($('#noteText')) $('#noteText').value = txt || ''; });
   document.querySelectorAll('[data-guess]').forEach(b => b.onclick = () => { picks.guess = +b.dataset.guess; render(); });
   for (const t of v.tasks || []) document.querySelectorAll(`[data-pick-${t.key}]`).forEach(b => b.onclick = () => {
-    const raw = b.getAttribute('data-pick-' + t.key); picks[t.key] = raw === '' ? null : +raw; render();
+    const raw = b.getAttribute('data-pick-' + t.key); picks[t.key] = raw === '' ? null : +raw;
+    if (t.key === 'kill' && picks.kill != null) send({ t: 'aim', target: picks.kill });
+    render();
   });
+  const oc = $('#openChat'); if (oc) oc.onclick = () => { chatOpen = true; renderChat(); setTimeout(() => $('#chatText').focus(), 50); };
   const lv = $('#leave'); if (lv) lv.onclick = leaveRoom;
   const go = $('#go'); if (go) go.onclick = () => { const out = {}; for (const t of v.tasks) out[t.key] = picks[t.key] ?? null; send({ t: 'night', picks: out }); };
   const vb = $('#vote'); if (vb) vb.onclick = () => send({ t: 'vote', target: votePick });

@@ -162,3 +162,19 @@ test('학생 연결이 닫히면 서버도 소켓을 닫고 접속 끊김으로 
   assert.equal(ws.closed, true);
   assert.equal(host.view().players.find(p => p.name === '학생0').on, false);
 });
+
+test('밤 쪽지와 습격 조준이 서버를 거쳐 마피아에게만 간다', async () => {
+  const { r, host, kids } = await lobby(8);
+  await send(r, host, { t: 'host', cmd: 'start' });
+  await send(r, host, { t: 'host', cmd: 'night' });
+  const mafia = kids.filter(k => k.view().me.team === 'mafia');
+  const citizen = kids.find(k => k.view().me.team !== 'mafia');
+  await send(r, mafia[0], { t: 'chat', text: '작전 회의' });
+  assert.equal(mafia[1].view().chat.at(-1).text, '작전 회의');
+  assert.ok(!JSON.stringify(citizen.view()).includes('작전 회의'));
+  const killer = mafia.find(k => k.view().isKiller);
+  const target = killer.view().tasks.find(t => t.key === 'kill').targets[0];
+  await send(r, killer, { t: 'aim', target: target.id });
+  const other = mafia.find(k => k !== killer);
+  assert.equal(other.view().aim.target, target.name);
+});
