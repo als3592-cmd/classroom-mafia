@@ -89,6 +89,7 @@ export function startGame(s, rng = Math.random) {
   if (s.phase !== 'lobby') return { ok: false, error: '이미 시작했습니다.' };
   if (n < MIN_PLAYERS) return { ok: false, error: `최소 ${MIN_PLAYERS}명이 필요합니다.` };
   const roles = compose(n);
+  s.lineup = [...roles]; // 직업 안내용 처음 구성 (도굴꾼이 바뀌어도 그대로)
   for (let i = roles.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [roles[i], roles[j]] = [roles[j], roles[i]];
@@ -364,6 +365,15 @@ export function setAim(s, id, target) {
   return true;
 }
 
+// 이번 판에 들어간 직업 목록 (누가 무엇인지는 없음)
+function guideOf(s) {
+  if (!s.lineup || s.phase === 'lobby') return null;
+  return ['mafia', 'citizen', 'neutral'].map(team => {
+    const roles = s.lineup.filter(r => ROLES[r].team === team);
+    return { team, teamName: TEAM_NAME[team], count: roles.length, roles: roles.map(r => ({ name: ROLES[r].name, desc: ROLES[r].desc })) };
+  }).filter(g => g.count);
+}
+
 const chatView = (s, list, me) => (list || []).map(m => ({ day: m.day, name: find(s, m.from)?.name ?? '?', text: m.text, mine: m.from === me }));
 
 // ───────── 화면 데이터 ─────────
@@ -386,6 +396,7 @@ export function viewFor(s, id, connected, now = Date.now()) {
     doneCount: need.filter(done).length, needCount: need.length,
     tally: s.tally && s.tally.map(x => ({ ...x, name: find(s, x.id).name })),
     ...(ended ? { mafiaChat: chatView(s, s.mafiaChat, null) } : {}),
+    guide: guideOf(s),
     lineup: s.phase === 'lobby' && s.players.length >= MIN_PLAYERS ? compose(s.players.length).map(r => ROLES[r].name) : null,
   };
   const p = id == null ? null : find(s, id);
@@ -425,5 +436,5 @@ export function resetGame(s) {
   for (const p of s.players) Object.assign(p, { role: null, alive: false, used: {}, msgs: [], memo: [], left: false });
   s.players = s.players.filter(p => !p.kicked);
   Object.assign(s, { phase: 'lobby', day: 0, news: [], log: [], tally: null, winner: null, guess: null,
-    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null, mafiaChat: [], aim: null });
+    nightSubs: {}, votes: {}, firstVictim: null, timerEnd: null, mafiaChat: [], aim: null, lineup: null });
 }

@@ -96,6 +96,15 @@
   .chat-form input { flex: 1; }
   .chat-form button { background: var(--moon); color: var(--ink); padding: 0 18px; }
   .note-btn { width: 100%; background: transparent; color: var(--moon); border: 2px solid #343a6a; }
+  .guide { position: fixed; inset: 0; z-index: 8; background: var(--dawn); color: var(--ink); overflow-y: auto; display: none; padding: 16px 18px calc(20px + env(safe-area-inset-bottom)); }
+  .guide.on { display: block; }
+  .guide .chat-head button { color: var(--ink); border-color: #cfd5e2; }
+  .guide section { margin-top: 18px; }
+  .guide h3 { display: flex; align-items: center; gap: 8px; font-size: 18px; margin: 0 0 8px; }
+  .guide h3 i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .guide dl { margin: 0; }
+  .guide dt { font-weight: 800; font-size: 16px; padding-top: 10px; border-top: 1px solid #d5dbe6; }
+  .guide dd { margin: 2px 0 10px; font-size: 15px; line-height: 1.5; color: #3b4266; }
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--mafia); color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 15px; max-width: 92vw; z-index: 20; display: none; }
   .toast.on { display: block; }
   .off { position: fixed; top: 0; left: 0; right: 0; background: var(--neutral); color: var(--ink); text-align: center; font-size: 14px; font-weight: 700; padding: 6px; z-index: 30; display: none; }
@@ -113,6 +122,7 @@
   <div class="chat-list" id="chatList"></div>
   <form class="chat-form" id="chatForm"><input id="chatText" maxlength="50" autocomplete="off" placeholder="50자까지" aria-label="쪽지 내용"><button type="submit">보내기</button></form>
 </div>
+<div class="guide" id="guide" role="dialog" aria-label="직업 안내"></div>
 <div class="toast" id="toast" role="alert"></div>
 
 <script>
@@ -129,7 +139,7 @@ let session = store.get('mafia.session', null); // { room, name }
 const urlRoom = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 if (session && urlRoom && urlRoom !== session.room) { session = null; store.set('mafia.session', null); } // 새 QR이 지난 방보다 우선
 let ws = null, v = null, fatal = false, retry = 0, timerBase = null;
-let picks = {}, votePick, notePick = null, seenMsgs = 0, revealOpen = false, chatOpen = false;
+let picks = {}, votePick, notePick = null, seenMsgs = 0, revealOpen = false, chatOpen = false, guideOpen = false;
 const PHASE = { lobby: '대기실', roles: '역할 확인', night: '밤', day: '낮', vote: '투표', result: '투표 결과', detective: '최종 추리', ended: '게임 끝' };
 const WIN = { citizen: '시민팀 승리', mafia: '마피아팀 승리', clown: '광대 승리' };
 
@@ -324,14 +334,31 @@ $('#chatForm').onsubmit = e => {
   send({ t: 'chat', text }); el.value = ''; el.focus();
 };
 
+const GUIDE_PHASES = ['day', 'result'];
+function renderGuide() {
+  if (guideOpen && !(v?.guide && GUIDE_PHASES.includes(v.phase))) guideOpen = false;
+  const el = $('#guide');
+  el.classList.toggle('on', guideOpen);
+  if (!guideOpen) { el.innerHTML = ''; el.dataset.ready = ''; return; }
+  if (el.dataset.ready === v.code + v.guide.length) return;
+  el.innerHTML = `<div class="chat-head"><h2>이번 판의 직업</h2><button type="button" id="guideClose">닫기</button></div>
+    <p class="hint" style="margin-top:6px">누가 어떤 직업인지는 나오지 않아요.</p>
+    ${v.guide.map(g => `<section><h3><i class="t-${g.team}"></i>${esc(g.teamName)} ${g.count}명</h3>
+      <dl>${g.roles.map(r => `<dt>${esc(r.name)}</dt><dd>${esc(r.desc)}</dd>`).join('')}</dl></section>`).join('')}`;
+  el.dataset.ready = v.code + v.guide.length;
+  $('#guideClose').onclick = () => { guideOpen = false; renderGuide(); };
+}
+
 function render() {
   renderChat();
+  renderGuide();
   if (revealOpen) { $('#reveal').innerHTML = revealHTML(); return; }
   document.body.className = ['day', 'vote', 'result', 'ended'].includes(v.phase) ? 'day' : '';
   $('#app').innerHTML = `
     <header><span>방 <b>${esc(v.code)}</b> · ${esc(PHASE[v.phase])}${v.day ? ` · ${v.day}일째` : ''}</span><b>${esc(v.me?.name)}</b></header>
     ${cardHTML()}
-    ${body()}`;
+    ${body()}
+    ${v.guide && GUIDE_PHASES.includes(v.phase) ? `<button class="ghost-btn" id="openGuide" type="button">직업 안내</button>` : ''}`;
   bindCard();
   document.querySelectorAll('[data-vote]').forEach(b => b.onclick = () => { votePick = b.dataset.vote === '' ? null : +b.dataset.vote; render(); });
   document.querySelectorAll('[data-note]').forEach(b => b.onclick = () => { const txt = $('#noteText')?.value; notePick = +b.dataset.note; render(); if ($('#noteText')) $('#noteText').value = txt || ''; });
@@ -341,6 +368,7 @@ function render() {
     if (t.key === 'kill' && picks.kill != null) send({ t: 'aim', target: picks.kill });
     render();
   });
+  const og = $('#openGuide'); if (og) og.onclick = () => { guideOpen = true; renderGuide(); };
   const oc = $('#openChat'); if (oc) oc.onclick = () => { chatOpen = true; renderChat(); setTimeout(() => $('#chatText').focus(), 50); };
   const lv = $('#leave'); if (lv) lv.onclick = leaveRoom;
   const go = $('#go'); if (go) go.onclick = () => { const out = {}; for (const t of v.tasks) out[t.key] = picks[t.key] ?? null; send({ t: 'night', picks: out }); };

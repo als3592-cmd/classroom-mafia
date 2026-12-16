@@ -81,6 +81,15 @@ async def main():
             if phase == 'day':
                 await host.click('[data-cmd=timer]'); await asyncio.sleep(0.4)
                 if rnd == 1: await host.screenshot(path=f'{OUT}/host-day.png')
+                if rnd == 1:
+                    g = kids[4]
+                    await g.click('#openGuide'); await asyncio.sleep(0.2)
+                    await g.screenshot(path=f'{OUT}/kid-guide.png')
+                    assert await g.locator('#guide dt').count() == N, 'guide count'
+                    await g.click('#guideClose'); await asyncio.sleep(0.1)
+                    await g.click('#openGuide'); await asyncio.sleep(0.1)
+                    assert await g.locator('#guide dt').count() == N, 'guide reopen empty'
+                    await g.click('#guideClose')
                 await host.click('[data-cmd=vote]'); await asyncio.sleep(0.4)
                 # 다수가 같은 사람(살아있는 첫 사람)에게 투표
                 for k, pg in enumerate(kids):

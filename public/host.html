@@ -36,6 +36,10 @@
   .count { font-size: clamp(28px, 6vh, 64px); font-weight: 900; font-variant-numeric: tabular-nums; }
   .count small { font-size: .45em; font-weight: 600; opacity: .7; margin-left: .4em; }
 
+  .roles { display: flex; flex-direction: column; gap: 1vh; }
+  .roles div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .roles b { font-size: clamp(16px, 2.2vh, 22px); margin-right: 6px; min-width: 7.5em; }
+  .roles span { font-size: clamp(15px, 2vh, 20px); padding: 3px 10px; border-radius: 99px; background: rgba(22,26,51,.07); font-weight: 600; }
   .mchat { columns: 2 320px; column-gap: 3vw; font-size: clamp(16px, 2.2vh, 22px); line-height: 1.5; }
   .mchat p { margin: 0 0 6px; break-inside: avoid; }
   .join { display: flex; gap: 4vw; align-items: center; flex-wrap: wrap; }
@@ -131,6 +135,10 @@ const PHASE_TITLE = {
 };
 const WIN = { citizen: '시민팀 승리!', mafia: '마피아팀 승리!', clown: '광대 승리!' };
 
+// 이번 판의 직업 이름 (능력 설명은 학생 폰의 '직업 안내')
+const rolesHTML = () => v.guide ? `<div class="roles">${v.guide.map(g =>
+  `<div><b class="t-${g.team}">${esc(g.teamName)} ${g.count}명</b>${g.roles.map(r => `<span>${esc(r.name)}</span>`).join('')}</div>`).join('')}</div>` : '';
+
 function stage() {
   const news = v.news.length ? `<div class="news">${v.news.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
   const count = `<div class="count">${v.doneCount} / ${v.needCount}<small>명 제출</small></div>`;
@@ -145,7 +153,7 @@ function stage() {
       ${v.lineup ? `<div class="lineup">${v.lineup.map(r => `<span>${esc(r)}</span>`).join('')}</div>` : `<p class="say">6명 이상이면 시작할 수 있어요.</p>`}`;
     case 'roles': return `<h1 class="phase">역할 확인</h1><p class="say">폰의 카드를 꾹 눌러 역할을 확인하세요. 옆 사람이 보지 않게 가리고, 말하지 마세요.</p>`;
     case 'night': return `<h1 class="phase">${v.day}일째 밤</h1><p class="say">모두 고개를 숙이세요. 폰에서 선택을 마치면 화면을 덮고 기다립니다. 능력이 없는 사람도 똑같이 골라야 해요.</p>${count}`;
-    case 'day': return `<h1 class="phase">${v.day}일째 아침</h1>${news}${timerBase ? `<div class="timer" id="timer"></div>` : `<p class="say">토론을 시작하세요. 탈락한 사람은 말하지 않습니다.</p>`}`;
+    case 'day': return `<h1 class="phase">${v.day}일째 아침</h1>${news}${timerBase ? `<div class="timer" id="timer"></div>` : `<p class="say">토론을 시작하세요. 탈락한 사람은 말하지 않습니다.</p>`}${rolesHTML()}`;
     case 'vote': return `<h1 class="phase">투표</h1><p class="say">폰으로 처형할 사람을 고르세요. 기권도 할 수 있어요.</p>${count}`;
     case 'result': return `<h1 class="phase">투표 결과</h1>${news}
       ${v.tally?.length ? `<div class="news">${v.tally.map(t => `<p style="font-weight:600">${esc(t.name)} · ${t.votes}표</p>`).join('')}</div>` : ''}`;
